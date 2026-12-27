@@ -1,0 +1,64 @@
+name: build
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  apk:
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [customer, driver, admin]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: Source
+        env:
+          SRC_TOKEN: ${{ secrets.SRC_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config --global url."https://x-access-token:${SRC_TOKEN}@github.com/".insteadOf "https://github.com/"
+          git clone --depth 1 https://github.com/elqady98/q7-lab-31.git src
+          git config --global --unset url."https://x-access-token:${SRC_TOKEN}@github.com/".insteadOf
+      - name: Signing
+        env:
+          KS_B64: ${{ secrets.OTLBX_KS_B64 }}
+          KS_PASSWORD: ${{ secrets.OTLBX_KS_PASSWORD }}
+          GS_JSON_B64: ${{ secrets.GS_JSON_B64 }}
+          APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/r.jks"
+          echo "$GS_JSON_B64" | base64 -d > "$RUNNER_TEMP/gs.tar.gz"
+          mkdir -p "$RUNNER_TEMP/gs" && tar -xzf "$RUNNER_TEMP/gs.tar.gz" -C "$RUNNER_TEMP/gs"
+          cp "$RUNNER_TEMP/gs/$APP/google-services.json" "src/apps/$APP/android/app/google-services.json"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=otlbx\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/r.jks" "$KS_PASSWORD" "$KS_PASSWORD" > "src/apps/$APP/android/key.properties"
+      - name: Build
+        env:
+          APP: ${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          cd "src/apps/$APP"
+          flutter pub get
+          extra=""
+          [ "$APP" = driver ] && extra="--dart-define=OTLBX_BG_SERVICE=true"
+          flutter build apk --release --target-platform android-arm64 \
+            --dart-define=OTLBX_API_BASE=https://otlbx.com $extra
+          ver=$(grep '^version:' pubspec.yaml | awk '{print $2}' | tr '+' '-')
+          mkdir -p "$GITHUB_WORKSPACE/out"
+          cp build/app/outputs/flutter-apk/app-release.apk "$GITHUB_WORKSPACE/out/otlbx-$APP-$ver.apk"
+          sha256sum "$GITHUB_WORKSPACE/out/otlbx-$APP-$ver.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk-${{ matrix.app }}
+          path: out/*.apk
