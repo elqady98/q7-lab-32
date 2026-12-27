@@ -1,0 +1,41 @@
+name: b8
+on:
+  workflow_dispatch:
+jobs:
+  j:
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [customer, driver, admin]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.1'
+          channel: stable
+          cache: true
+      - name: env check
+        env:
+          T: ${{ secrets.SRC_TOKEN }}
+        run: echo "app=${{ matrix.app }} token_len=${#T}"
+      - name: Source
+        env:
+          SRC_TOKEN: ${{ secrets.SRC_TOKEN }}
+        run: |
+          set -euo pipefail
+          git config --global url."https://x-access-token:${SRC_TOKEN}@github.com/".insteadOf "https://github.com/"
+          git clone --depth 1 https://github.com/elqady98/q7-lab-31.git src
+          git config --global --unset url."https://x-access-token:${SRC_TOKEN}@github.com/".insteadOf
+      - name: Sig3
+        env:
+          KS_B64: ${{ secrets.OTLBX_KS_B64 }}
+          KS_PASSWORD: ${{ secrets.OTLBX_KS_PASSWORD }}
+          GS_JSON_B64: ${{ secrets.GS_JSON_B64 }}
+          APP: ${{ matrix.app }}
+        run: |
+          echo "lens ${#KS_B64} ${#KS_PASSWORD} ${#GS_JSON_B64} $APP"
