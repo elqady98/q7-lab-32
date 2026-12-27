@@ -1,0 +1,11 @@
+name: m
+on:
+  workflow_dispatch:
+jobs:
+  p:
+    strategy:
+      matrix:
+        app: [customer, driver, admin]
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo ${{ matrix.app }}
